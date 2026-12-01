@@ -21,10 +21,19 @@ export async function GET(req: NextRequest) {
     return response;
   };
 
-  if (!code || !state || state !== req.cookies.get('syntra_oauth_state')?.value) {
+  if (!state || state !== req.cookies.get('syntra_oauth_state')?.value) {
     return errorRedirect('GitHub authorization expired. Start again in Syntra.');
   }
 
+  if (searchParams.get('error') === 'access_denied') {
+    return errorRedirect('GitHub access was canceled. Select Continue with GitHub to try again.');
+  }
+  if (!code) return errorRedirect('GitHub did not return an authorization code. Start again in Syntra.');
+  if (!CLIENT_ID || !CLIENT_SECRET) {
+    return errorRedirect('The Syntra deployment is missing its GitHub OAuth configuration.');
+  }
+
+  let step: 'exchange' | 'identity' | 'database' | 'session' | 'credential' = 'exchange';
   try {
     const tokenRes = await fetch(EXTERNAL_SERVICES.GITHUB_OAUTH_TOKEN_URL, {
       method: 'POST',
@@ -43,12 +52,19 @@ export async function GET(req: NextRequest) {
 
     const tokenData = await tokenRes.json();
 
-    if (tokenData.error || !tokenData.access_token) {
-      return errorRedirect('GitHub declined authorization.');
+    if (tokenData.error === 'incorrect_client_credentials') {
+      return errorRedirect('GitHub rejected the deployed Client ID or Client Secret.');
+    }
+    if (tokenData.error === 'redirect_uri_mismatch') {
+      return errorRedirect('The GitHub OAuth callback URL does not match this Syntra deployment.');
+    }
+    if (!tokenRes.ok || tokenData.error || typeof tokenData.access_token !== 'string' || !tokenData.access_token) {
+      return errorRedirect('GitHub rejected the authorization code. Start again in Syntra.');
     }
 
     const accessToken = tokenData.access_token;
 
+    step = 'identity';
     const userRes = await fetch(EXTERNAL_SERVICES.GITHUB_USER_API_URL, {
       cache: 'no-store',
       headers: {
@@ -63,6 +79,7 @@ export async function GET(req: NextRequest) {
     }
 
     const accountId = String(ghUser.id);
+    step = 'database';
     const destination = await getGitHubDestination(accountId) || {
       github_owner: ghUser.login,
       github_repo: DEFAULT_REPO,
@@ -78,7 +95,9 @@ export async function GET(req: NextRequest) {
       createdAt: new Date().toISOString(),
     };
 
+    step = 'session';
     const jwtToken = signSession(userSession, accountId);
+    step = 'credential';
     await saveGitHubConnection(accountId, accessToken, destination);
 
     // Auto-save/upsert user profile into Supabase Database using server role
@@ -107,6 +126,14 @@ export async function GET(req: NextRequest) {
 
     return response;
   } catch {
-    return errorRedirect('Could not save the GitHub connection. Check the Syntra server setup.');
+    const failures = {
+      exchange: 'Could not complete the GitHub token exchange. Try signing in again.',
+      identity: 'Could not verify the GitHub account. Try signing in again.',
+      database: 'GitHub authorized Syntra, but the deployment cannot read the Supabase connection table.',
+      session: 'GitHub authorized Syntra, but the deployment could not create a session. Check JWT_SECRET.',
+      credential: 'GitHub authorized Syntra, but the deployment could not save the encrypted connection. Check the encryption key and Supabase permissions.',
+    };
+    console.error('GitHub OAuth callback failed at step:', step);
+    return errorRedirect(failures[step]);
   }
 }

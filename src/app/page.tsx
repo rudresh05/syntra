@@ -39,6 +39,7 @@ export default function Home() {
   const [isExtensionModalOpen, setIsExtensionModalOpen] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [oauthError, setOauthError] = useState('');
   const [isLeetCodeModalOpen, setIsLeetCodeModalOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
 
@@ -111,7 +112,12 @@ export default function Home() {
         const error = url.searchParams.get('auth_error');
         if (error || url.searchParams.has('auth_success')) {
           window.history.replaceState({}, '', '/');
-          showToast(error || 'GitHub connected.');
+          if (error) {
+            setOauthError(error);
+            setIsAuthModalOpen(true);
+          } else {
+            showToast('GitHub connected.');
+          }
         }
       });
 
@@ -309,7 +315,8 @@ export default function Home() {
         />
         <AuthModal
           isOpen={isAuthModalOpen}
-          onClose={() => setIsAuthModalOpen(false)}
+          oauthError={oauthError}
+          onClose={() => { setIsAuthModalOpen(false); setOauthError(''); }}
           onSuccess={handleAuthSuccess}
         />
       </>
@@ -435,7 +442,8 @@ export default function Home() {
       {/* Modals */}
       <AuthModal
         isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
+        oauthError={oauthError}
+        onClose={() => { setIsAuthModalOpen(false); setOauthError(''); }}
         onSuccess={handleAuthSuccess}
       />
 
