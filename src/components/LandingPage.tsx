@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, Bookmark, Check, ChevronDown, Circle, Code2, Copy, FileText, GitBranch, Github, Layers, Pause, Play, RotateCcw, ShieldCheck, StepForward } from 'lucide-react';
+import { Activity, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, Bookmark, Check, ChevronDown, Circle, Code2, Copy, FileText, GitBranch, Github, Layers, Menu, Pause, Play, RotateCcw, ShieldCheck, Star, StepForward, X } from 'lucide-react';
 import { projectPages, syntraRepository } from '@/config/public-site';
 
 interface LandingPageProps {
@@ -129,16 +129,21 @@ const syncStages = [
   { label: 'GitHub', message: 'Writing files to the example branch' },
 ];
 
-function SyncDemo() {
+type DemoVerdict = 'accepted' | 'wrong-answer';
+type DemoSubmission = { code: string; verdict: DemoVerdict };
+type DemoRun = { title: string; folder: string; verdict: DemoVerdict; id: number };
+
+function SyncDemo({ onComplete }: { onComplete: (run: Omit<DemoRun, 'id'>) => void }) {
   const [problemIndex, setProblemIndex] = useState(0);
   const [draft, setDraft] = useState(DEMO_PROBLEMS[0].codeSnippet);
-  const [verdict, setVerdict] = useState<'accepted' | 'wrong-answer'>('accepted');
-  const [submission, setSubmission] = useState<{ code: string; verdict: typeof verdict } | null>(null);
+  const [verdict, setVerdict] = useState<DemoVerdict>('accepted');
+  const [submission, setSubmission] = useState<DemoSubmission | null>(null);
   const [stage, setStage] = useState(0);
   const [paused, setPaused] = useState(false);
   const [file, setFile] = useState<'solution' | 'readme'>('solution');
   const [copyStatus, setCopyStatus] = useState('');
   const copyAttempt = useRef(0);
+  const reportedSubmission = useRef<DemoSubmission | null>(null);
   const activeStage = syncStages[stage - 1];
   const running = Boolean(activeStage);
   const finished = stage > syncStages.length;
@@ -157,6 +162,12 @@ function SyncDemo() {
     const timer = window.setTimeout(() => setStage(nextStage), 650);
     return () => window.clearTimeout(timer);
   }, [running, paused, nextStage]);
+
+  useEffect(() => {
+    if (!finished || !submission || reportedSubmission.current === submission) return;
+    reportedSubmission.current = submission;
+    onComplete({ title: problem.title, folder, verdict: submission.verdict });
+  }, [finished, submission, problem.title, folder, onComplete]);
 
   function selectFile(nextFile: typeof file) {
     copyAttempt.current++;
@@ -275,6 +286,7 @@ function SyncDemo() {
         <div className="min-w-0">
           <p role="status" className="text-xs font-medium text-slate-200">{synced ? 'Sample files ready' : rejected ? 'Submission rejected. Sync skipped.' : activeStage ? paused ? 'Paused at ' + activeStage.label : activeStage.message + '...' : !draft.trim() ? 'Enter solution code to run the demo.' : 'Ready to simulate'}</p>
           <p className="mt-1 text-xs text-slate-400">The demo uses your chosen verdict without running code or writing to GitHub.</p>
+          {finished && <a href="#activity" className={'mt-2 inline-flex items-center gap-1 text-xs font-medium text-emerald-200 hover:underline ' + focus}>View demo activity <ArrowDown className="h-3 w-3" aria-hidden="true" /></a>}
         </div>
         <div className="flex flex-wrap gap-2">
           <label className="flex items-center gap-1.5 text-xs text-slate-300">
@@ -400,6 +412,7 @@ function LandingFooter() {
             <ul className="space-y-2.5">
               <li><a href="#demo" className={footerLink}>Sync demo</a></li>
               <li><a href="#practice" className={footerLink}>Practice preview</a></li>
+              <li><a href="#activity" className={footerLink}>Sync activity</a></li>
             </ul>
           </nav>
 
@@ -426,31 +439,111 @@ function LandingFooter() {
   );
 }
 
-function LandingNav({ onSignIn }: { onSignIn: () => void }) {
+const navLinks = [
+  { href: '#demo', label: 'Interactive Demo' },
+  { href: '#workflow', label: 'How It Works' },
+  { href: '#activity', label: 'Sync Activity' },
+  { href: '#practice', label: 'Practice' },
+  { href: '#faq', label: 'FAQ' },
+];
+
+function LandingNav({ onSignIn, onConnect }: { onSignIn: () => void; onConnect: () => void }) {
+  const [open, setOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const nav = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (open) nav.current?.querySelector('a')?.focus();
+  }, [open]);
+
   return (
-    <header className="border-b border-white/[0.06] bg-[#080b11]">
-      <nav aria-label="Main navigation" className="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-4 px-5 sm:px-8">
-        <a href="#top" className={'inline-flex items-center gap-2.5 rounded-md text-base font-semibold tracking-tight text-white ' + focus}>
-          <img src="/logo.png" width={30} height={30} alt="" className="h-[30px] w-[30px] rounded-md" />
-          Syntra
+    <header className="border-b border-[#263143] bg-[#080d17]" onKeyDown={event => {
+      if (event.key !== 'Escape' || !open) return;
+      setOpen(false);
+      menuButton.current?.focus();
+    }}>
+      <div className="relative mx-auto grid min-h-[68px] max-w-[1440px] grid-cols-[auto_1fr] items-center gap-3 px-4 sm:px-6 lg:grid-cols-[1fr_auto_1fr] lg:gap-5 xl:px-10">
+        <a href="#top" onClick={() => setOpen(false)} className={'inline-flex w-fit items-center gap-3 rounded-md text-lg font-extrabold tracking-tight text-white ' + focus}>
+          <img src="/logo.png" width={36} height={36} alt="" className="h-9 w-9 rounded-xl border border-emerald-300/35 shadow-[0_0_16px_rgba(52,211,153,.16)]" />
+          SYNTRA
         </a>
-        <div className="flex items-center gap-3 sm:gap-5">
-          <a href={repoUrl} target="_blank" rel="noreferrer" aria-label="Syntra source on GitHub" title="Source on GitHub" className={'grid h-9 w-9 place-items-center rounded-md text-slate-300 hover:text-white ' + focus}>
-            <Github className="h-[18px] w-[18px]" aria-hidden="true" />
+        <nav ref={nav} id="landing-menu" aria-label="Main navigation" className={(open ? 'block' : 'hidden') + ' absolute inset-x-4 top-full z-20 mt-2 rounded-xl border border-[#314055] bg-[#0e1625] p-2 shadow-xl lg:static lg:m-0 lg:block lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none'}>
+          <ul className="grid grid-cols-2 gap-1 lg:flex lg:items-center">
+            {navLinks.map(({ href, label }) => (
+              <li key={href}><a href={href} onClick={() => setOpen(false)} className={'block whitespace-nowrap rounded-lg px-2.5 py-2.5 text-xs font-semibold text-slate-300 hover:bg-white/5 hover:text-emerald-200 xl:px-3 ' + focus}>{label}</a></li>
+            ))}
+            <li className="lg:hidden"><button type="button" onClick={() => { setOpen(false); onSignIn(); }} className={'block rounded-lg px-2.5 py-2.5 text-xs font-semibold text-slate-200 hover:bg-white/5 ' + focus}>Sign In</button></li>
+          </ul>
+        </nav>
+        <div className="flex items-center justify-self-end gap-2">
+          <a href={repoUrl} target="_blank" rel="noreferrer" aria-label="Star Syntra on GitHub" className={'hidden h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#273447] bg-[#111a29] px-2.5 text-xs font-semibold text-slate-200 hover:border-slate-500 lg:inline-flex ' + focus}>
+            <Star className="h-3.5 w-3.5 text-amber-200" aria-hidden="true" /> Star
           </a>
-          <button type="button" onClick={onSignIn} className={'h-9 whitespace-nowrap rounded-md border border-white/15 px-3.5 text-sm font-medium text-white transition-colors hover:border-emerald-200/50 hover:text-emerald-200 ' + focus}>
-            Sign in
+          <button type="button" onClick={onSignIn} className={'hidden h-9 whitespace-nowrap rounded-xl border border-[#273447] bg-[#111a29] px-3 text-xs font-semibold text-slate-200 hover:border-slate-500 lg:block ' + focus}>
+            Sign In
+          </button>
+          <button type="button" onClick={() => { setOpen(false); onConnect(); }} className={'inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-400 px-2.5 text-xs font-bold text-[#082822] shadow-[0_4px_20px_rgba(52,211,153,.2)] hover:bg-emerald-300 sm:px-3 ' + focus}>
+            <Github className="h-4 w-4 shrink-0" aria-hidden="true" /> Connect GitHub
+          </button>
+          <button ref={menuButton} type="button" aria-label={open ? 'Close navigation' : 'Open navigation'} aria-expanded={open} aria-controls="landing-menu" onClick={() => setOpen(value => !value)} className={'grid h-9 w-9 shrink-0 place-items-center rounded-lg text-slate-200 hover:bg-white/10 lg:hidden ' + focus}>
+            {open ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
           </button>
         </div>
-      </nav>
+      </div>
     </header>
   );
 }
 
+function DemoActivity({ runs, onClear }: { runs: DemoRun[]; onClear: () => void }) {
+  const [selectedId, setSelectedId] = useState<number>();
+  const selected = runs.find(run => run.id === selectedId) || runs[0];
+
+  return (
+    <section id="activity" aria-labelledby="demo-activity-title" className="mx-auto max-w-7xl scroll-mt-24 px-5 pb-14 sm:px-8 sm:pb-20 lg:px-10">
+      <div className="rounded-2xl border border-[#303f53] bg-[#111925] p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 id="demo-activity-title" className="flex items-center gap-2 text-xl font-semibold text-white"><Activity className="h-5 w-5 text-emerald-300" aria-hidden="true" /> Demo sync activity</h2>
+            <p className="mt-1 text-sm text-slate-300">Explore the results of your last 10 completed demo runs.</p>
+          </div>
+          {selected && <button type="button" onClick={() => { setSelectedId(undefined); onClear(); }} className={'rounded-lg border border-white/15 px-3 py-2 text-xs text-slate-200 hover:bg-white/10 ' + focus}>Clear history</button>}
+        </div>
+        {selected ? (
+          <>
+            <ol aria-label="Demo runs, newest first" className="mt-4 flex flex-wrap gap-2">
+              {runs.map(run => (
+                <li key={run.id}>
+                  <button type="button" aria-pressed={selected.id === run.id} onClick={() => setSelectedId(run.id)} className={'inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ' + focus + ' ' + (selected.id === run.id ? 'border-emerald-300/50 bg-emerald-300/10' : 'border-white/15 hover:bg-white/5')}>
+                    <span aria-hidden="true" className={'h-2 w-2 rounded-full ' + (run.verdict === 'accepted' ? 'bg-emerald-300' : 'bg-rose-300')} />
+                    <span className="sr-only">{run.verdict === 'accepted' ? 'Accepted: ' : 'Rejected: '}</span>{run.title}
+                  </button>
+                </li>
+              ))}
+            </ol>
+            <div role="status" className="mt-4 rounded-xl border border-white/10 bg-[#0a1019] p-4 text-sm">
+              <p className="font-semibold text-white">{selected.title} · {selected.verdict === 'accepted' ? 'Accepted' : 'Wrong answer'}</p>
+              <p className="mt-1 break-words text-slate-300">{selected.verdict === 'accepted' ? selected.folder + '/ contains solution.java and README.md.' : 'Sync skipped. The demo created no files for this run.'}</p>
+            </div>
+          </>
+        ) : (
+          <a href="#demo" className={'mt-4 inline-flex items-center gap-2 rounded-lg text-sm font-medium text-emerald-200 hover:underline ' + focus}>Run the sync demo to see activity <ArrowUp className="h-4 w-4" aria-hidden="true" /></a>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export function LandingPage({ onOpenAuthModal, onOpenGitHubAuth }: LandingPageProps) {
+  const [runs, setRuns] = useState<DemoRun[]>([]);
+  const nextRunId = useRef(0);
+  const recordRun = useCallback((result: Omit<DemoRun, 'id'>) => {
+    const run = { ...result, id: ++nextRunId.current };
+    setRuns(previous => [run, ...previous].slice(0, 10));
+  }, []);
+
   return (
     <div id="top" className="min-h-screen bg-[#080b11] text-[#f3f7fb] selection:bg-[#82e9c9] selection:text-[#0e2723]">
-      <LandingNav onSignIn={onOpenAuthModal} />
+      <LandingNav onSignIn={onOpenAuthModal} onConnect={onOpenGitHubAuth} />
 
       <main>
         <section aria-labelledby="landing-title" className="border-b border-[#253042] bg-[radial-gradient(ellipse_at_top,#142a2d_0%,#0d151f_42%,#080b11_75%)]">
@@ -466,7 +559,7 @@ export function LandingPage({ onOpenAuthModal, onOpenGitHubAuth }: LandingPagePr
               </div>
               <p className="mt-4 flex items-center justify-center gap-2 text-xs text-[#a1b2c1]"><ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" /> GitHub OAuth with server-side credential encryption</p>
             </div>
-            <div id="demo" className="mx-auto mt-9 min-w-0 max-w-5xl scroll-mt-24 sm:mt-11"><SyncDemo /></div>
+            <div id="demo" className="mx-auto mt-9 min-w-0 max-w-5xl scroll-mt-24 sm:mt-11"><SyncDemo onComplete={recordRun} /></div>
           </div>
         </section>
 
@@ -483,6 +576,7 @@ export function LandingPage({ onOpenAuthModal, onOpenGitHubAuth }: LandingPagePr
           </ol>
         </section>
 
+        <DemoActivity runs={runs} onClear={() => setRuns([])} />
         <PracticePreview />
 
         <section id="faq" aria-labelledby="faq-title" className="scroll-mt-24 bg-[#080b11]">
