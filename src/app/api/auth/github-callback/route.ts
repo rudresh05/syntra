@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getGitHubDestination, saveGitHubConnection } from '@/lib/github-credentials';
+import { getGitHubDestination, GitHubConnectionWriteError, GitHubEncryptionKeyError, saveGitHubConnection } from '@/lib/github-credentials';
 import { setSession, signSession } from '@/lib/server-session';
 import { EXTERNAL_SERVICES } from '@/config/api';
 
@@ -125,7 +125,16 @@ export async function GET(req: NextRequest) {
     response.cookies.delete('syntra_oauth_state');
 
     return response;
-  } catch {
+  } catch (error) {
+    if (error instanceof GitHubEncryptionKeyError) {
+      console.error('GitHub OAuth callback failed: invalid server encryption key.');
+      return errorRedirect('GitHub authorized Syntra, but Syntra could not encrypt the credential. Set GITHUB_TOKEN_ENCRYPTION_KEY in the Production environment and redeploy.');
+    }
+    if (error instanceof GitHubConnectionWriteError) {
+      console.error('GitHub OAuth credential write failed. Supabase code:', error.databaseCode);
+      return errorRedirect('GitHub authorized Syntra, but Supabase rejected the credential write (code ' + error.databaseCode + ').');
+    }
+
     const failures = {
       exchange: 'Could not complete the GitHub token exchange. Try signing in again.',
       identity: 'Could not verify the GitHub account. Try signing in again.',

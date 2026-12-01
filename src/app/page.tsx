@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Problem, GitHubConfig } from '@/types/dsa';
 import { INITIAL_PROBLEMS } from '@/data/sheetsData';
 import { Navbar } from '@/components/Navbar';
+import { practiceActivity, practiceStreak } from '@/lib/practice-activity';
 import { DashboardStats } from '@/components/DashboardStats';
 import { ProblemList } from '@/components/ProblemList';
 import { RoadmapSheetView } from '@/components/RoadmapSheetView';
@@ -44,7 +45,6 @@ export default function Home() {
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
 
   const [selectedProblem, setSelectedProblem] = useState<Problem | null>(null);
-  const [currentStreak, setCurrentStreak] = useState(1);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
   const activePush = useRef<Problem['id'] | null>(null);
@@ -282,8 +282,9 @@ export default function Home() {
       if (!res.ok) throw new Error(data.error || 'Failed to push');
 
       const syncResult = { githubUrl: data.githubUrl, solved: true };
-      setProblems(prev => prev.map(p => p.id === problem.id ? { ...p, ...syncResult } : p));
-      setSelectedProblem(prev => prev?.id === problem.id ? { ...prev, ...syncResult } : prev);
+      const solvedAt = new Date().toISOString();
+      setProblems(prev => prev.map(p => p.id === problem.id ? { ...p, ...syncResult, solvedAt: p.solvedAt || solvedAt } : p));
+      setSelectedProblem(prev => prev?.id === problem.id ? { ...prev, ...syncResult, solvedAt: prev.solvedAt || solvedAt } : prev);
 
       showToast(data.alreadyPushed ? problem.title + ' is already up to date.' : 'Synced ' + problem.title + ' to GitHub.');
     } catch (error) {
@@ -294,7 +295,8 @@ export default function Home() {
     }
   };
 
-  const totalSolved = problems.filter((p) => p.solved).length;
+  const activity = practiceActivity(problems);
+  const currentStreak = practiceStreak(activity);
 
   if (loadingAuth) {
     return (
@@ -353,10 +355,9 @@ export default function Home() {
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         onLogout={handleLogout}
         currentStreak={currentStreak}
-        totalSolved={totalSolved}
       />
 
-      <main className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-8 pb-24 md:pb-8 space-y-6 sm:space-y-8 relative z-10">
+      <main className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-8 pb-24 lg:pb-8 space-y-6 sm:space-y-8 relative z-10">
         {/* LeetCode Sync Banner if LeetCode not linked */}
         {!leetcodeUsername && activeTab !== 'profile' && activeTab !== 'extension' && (
           <div className="specular-card border border-amber-500/40 p-5 rounded-2xl flex flex-col md:flex-row items-center justify-between gap-4 shadow-xl">
@@ -382,17 +383,17 @@ export default function Home() {
         )}
 
         {/* Dashboard Stats */}
-        {activeTab !== 'profile' && activeTab !== 'extension' && (
+        {activeTab === 'problems' && (
           <DashboardStats
             problems={problems}
+            days={activity}
             currentStreak={currentStreak}
-            username={user?.githubOwner || user?.username || 'Engineer'}
-            avatarUrl={user?.avatarUrl}
-            name={user?.name}
-            bio={user?.bio}
-            publicRepos={user?.publicRepos}
-            followers={user?.followers}
-            repoName={githubConfig.repo || 'leetcode-dsa-solutions'}
+            username={user.username}
+            avatarUrl={user.avatarUrl}
+            name={user.name || user.username}
+            config={githubConfig}
+            pushingId={pushingId}
+            onOpenSync={() => setActiveTab('extension')}
             onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
           />
         )}

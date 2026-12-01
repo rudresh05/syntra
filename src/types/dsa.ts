@@ -28,6 +28,7 @@ export interface Problem {
   notes?: string;
   needsRevision?: boolean;
   githubUrl?: string;
+  roadmapTopic?: string;
   sheetName?: string; // e.g., "Blind 75", "NeetCode 150", "Striver A2Z"
 }
 

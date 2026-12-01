@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Problem, Difficulty } from '@/types/dsa';
 import {
   Search,
@@ -41,6 +41,32 @@ export const ProblemList: React.FC<ProblemListProps> = ({
   const [difficultyFilter, setDifficultyFilter] = useState<string>('All');
   const [statusFilter, setStatusFilter] = useState<string>('All');
   const [selectedTopic, setSelectedTopic] = useState<string>('All');
+  const [sort, setSort] = useState('curated');
+  const [page, setPage] = useState(1);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const query = searchTerm.trim().replace(/^#/, '').toLowerCase();
+  const hasFilters = Boolean(searchTerm || difficultyFilter !== 'All' || statusFilter !== 'All' || selectedTopic !== 'All');
+
+  useEffect(() => {
+    function focusSearch(event: KeyboardEvent) {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey ||
+          (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable], [role="dialog"], dialog'))) return;
+      if (document.querySelector('[role="dialog"], dialog[open]')) return;
+      event.preventDefault();
+      searchInput.current?.focus();
+    }
+    window.addEventListener('keydown', focusSearch);
+    return () => window.removeEventListener('keydown', focusSearch);
+  }, []);
+
+  useEffect(() => setPage(1), [query, difficultyFilter, statusFilter, selectedTopic, sort]);
+
+  function clearFilters() {
+    setSearchTerm('');
+    setDifficultyFilter('All');
+    setStatusFilter('All');
+    setSelectedTopic('All');
+  }
 
   // Extract unique topic list
   const allTopics = Array.from(
@@ -49,9 +75,9 @@ export const ProblemList: React.FC<ProblemListProps> = ({
 
   const filteredProblems = problems.filter((p) => {
     const matchesSearch =
-      p.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.number.toString().includes(searchTerm) ||
-      p.topics.some((t) => t.toLowerCase().includes(searchTerm.toLowerCase()));
+      p.title.toLowerCase().includes(query) ||
+      p.number.toString().includes(/^\d+$/.test(query) ? String(Number(query)) : query) ||
+      p.topics.some((t) => t.toLowerCase().includes(query));
 
     const matchesDiff =
       difficultyFilter === 'All' || p.difficulty === difficultyFilter;
@@ -59,6 +85,7 @@ export const ProblemList: React.FC<ProblemListProps> = ({
     let matchesStatus = true;
     if (statusFilter === 'Solved') matchesStatus = p.solved;
     if (statusFilter === 'Unsolved') matchesStatus = !p.solved;
+    if (statusFilter === 'Synced') matchesStatus = Boolean(p.githubUrl);
     if (statusFilter === 'Revision') matchesStatus = !!p.needsRevision;
 
     const matchesTopic =
@@ -66,6 +93,15 @@ export const ProblemList: React.FC<ProblemListProps> = ({
 
     return matchesSearch && matchesDiff && matchesStatus && matchesTopic;
   });
+
+  if (sort === 'number') filteredProblems.sort((a, b) => a.number - b.number);
+  if (sort === 'title') filteredProblems.sort((a, b) => a.title.localeCompare(b.title));
+
+  const perPage = 20;
+  const pageCount = Math.max(1, Math.ceil(filteredProblems.length / perPage));
+  const currentPage = Math.min(page, pageCount);
+  const first = (currentPage - 1) * perPage;
+  const visibleProblems = filteredProblems.slice(first, first + perPage);
 
   const getDifficultyBadge = (difficulty: Difficulty) => {
     switch (difficulty) {
@@ -89,13 +125,13 @@ export const ProblemList: React.FC<ProblemListProps> = ({
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 sm:gap-4">
         <div>
           <div className="flex items-center space-x-2.5">
-            <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">Curated LeetCode Problem Bank</h2>
+            <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">Problem library</h2>
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
               {solvedCount} Solved
             </span>
           </div>
           <p className="text-xs text-slate-400 mt-0.5">
-            Showing {filteredProblems.length} of {problems.length} questions • Auto-syncs to GitHub on solve
+            Showing {filteredProblems.length} of {problems.length} problems
           </p>
         </div>
 
@@ -103,7 +139,9 @@ export const ProblemList: React.FC<ProblemListProps> = ({
         <div className="relative w-full md:w-80">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
-            type="text"
+            ref={searchInput}
+            aria-label="Search problems"
+            type="search"
             placeholder="Search #, title, or topic..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
@@ -125,6 +163,7 @@ export const ProblemList: React.FC<ProblemListProps> = ({
         {['All', 'Easy', 'Medium', 'Hard'].map((diff) => (
           <button
             key={diff}
+            aria-pressed={difficultyFilter === diff}
             onClick={() => setDifficultyFilter(diff)}
             className={`px-3 py-1 rounded-lg border font-semibold text-[11px] whitespace-nowrap flex-shrink-0 transition-all ${
               difficultyFilter === diff
@@ -139,9 +178,10 @@ export const ProblemList: React.FC<ProblemListProps> = ({
         <div className="h-4 w-px bg-slate-800 mx-1 flex-shrink-0" />
 
         {/* Status Filter */}
-        {['All', 'Solved', 'Unsolved', 'Revision'].map((st) => (
+        {['All', 'Solved', 'Unsolved', 'Revision', 'Synced'].map((st) => (
           <button
             key={st}
+            aria-pressed={statusFilter === st}
             onClick={() => setStatusFilter(st)}
             className={`px-3 py-1 rounded-lg border font-semibold text-[11px] whitespace-nowrap flex-shrink-0 transition-all ${
               statusFilter === st
@@ -149,7 +189,7 @@ export const ProblemList: React.FC<ProblemListProps> = ({
                 : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white hover:border-slate-700'
             }`}
           >
-            {st} {st === 'Revision' && revisionCount > 0 ? `(${revisionCount})` : ''}
+            {st === 'All' ? 'Any status' : st} {st === 'Revision' && revisionCount > 0 ? `(${revisionCount})` : ''}
           </button>
         ))}
 
@@ -157,6 +197,7 @@ export const ProblemList: React.FC<ProblemListProps> = ({
 
         {/* Topic dropdown */}
         <select
+          aria-label="Filter by topic"
           value={selectedTopic}
           onChange={(e) => setSelectedTopic(e.target.value)}
           className="bg-slate-950 text-slate-300 border border-slate-800 rounded-lg px-2.5 py-1 text-[11px] whitespace-nowrap flex-shrink-0 focus:outline-none focus:border-emerald-500"
@@ -170,6 +211,18 @@ export const ProblemList: React.FC<ProblemListProps> = ({
         </select>
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <label className="flex items-center gap-2 text-slate-300">
+          Sort
+          <select value={sort} onChange={event => setSort(event.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-200">
+            <option value="curated">Curated order</option>
+            <option value="number">Problem number</option>
+            <option value="title">Title</option>
+          </select>
+        </label>
+        {hasFilters && <button type="button" onClick={clearFilters} className="rounded-lg px-3 py-1.5 font-medium text-emerald-300 hover:bg-emerald-400/10">Clear filters</button>}
+      </div>
+
       {/* Mobile Touch Cards View (md:hidden) */}
       <div className="md:hidden space-y-2.5">
         {filteredProblems.length === 0 ? (
@@ -177,7 +230,7 @@ export const ProblemList: React.FC<ProblemListProps> = ({
             No problems match your current search/filters.
           </div>
         ) : (
-          filteredProblems.map((problem) => (
+          visibleProblems.map((problem) => (
             <div
               key={problem.id}
               className="specular-card p-3.5 rounded-xl border border-slate-800/80 space-y-2.5 bg-[#080d19]/80"
@@ -314,7 +367,7 @@ export const ProblemList: React.FC<ProblemListProps> = ({
                 </td>
               </tr>
             ) : (
-              filteredProblems.map((problem) => (
+              visibleProblems.map((problem) => (
                 <tr
                   key={problem.id}
                   className="hover:bg-slate-800/30 transition-colors group"
@@ -436,7 +489,7 @@ export const ProblemList: React.FC<ProblemListProps> = ({
                         <button
                           onClick={() => onPushToGitHub(problem)}
                           disabled={pushingId !== null}
-                          className="p-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-400 hover:text-emerald-400 hover:border-emerald-500/40 transition-all flex items-center space-x-1"
+                          className="p-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-400 hover:text-emerald-400 hover:border-emerald-500/40 transition-all flex items-center space-x-1 disabled:opacity-50"
                           title="Push Solution to GitHub"
                         >
                           <RefreshCw className={pushingId === problem.id ? "w-3.5 h-3.5 motion-safe:animate-spin" : "w-3.5 h-3.5"} />
@@ -451,6 +504,15 @@ export const ProblemList: React.FC<ProblemListProps> = ({
           </tbody>
         </table>
       </div>
+      {pageCount > 1 && (
+        <nav aria-label="Problem pages" className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4 text-sm text-slate-300">
+          <span aria-live="polite">{first + 1} to {first + visibleProblems.length} of {filteredProblems.length}</span>
+          <div className="flex items-center gap-2">
+            <button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)} className="rounded-lg border border-slate-700 px-3 py-1.5 hover:bg-slate-800 disabled:opacity-40">Previous</button>
+            <button type="button" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)} className="rounded-lg border border-slate-700 px-3 py-1.5 hover:bg-slate-800 disabled:opacity-40">Next</button>
+          </div>
+        </nav>
+      )}
     </div>
   );
 };

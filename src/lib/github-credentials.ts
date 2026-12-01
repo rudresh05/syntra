@@ -2,11 +2,19 @@ import 'server-only';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { supabaseServer } from './supabase';
 
+export class GitHubEncryptionKeyError extends Error {}
+
+export class GitHubConnectionWriteError extends Error {
+  constructor(public readonly databaseCode: string) {
+    super('Could not store the encrypted GitHub connection.');
+  }
+}
+
 function encryptionKey() {
-  const encoded = process.env.GITHUB_TOKEN_ENCRYPTION_KEY || '';
+  const encoded = process.env.GITHUB_TOKEN_ENCRYPTION_KEY?.trim() || '';
   const key = Buffer.from(encoded, 'base64');
   if (key.length !== 32 || key.toString('base64') !== encoded) {
-    throw new Error('Configure GITHUB_TOKEN_ENCRYPTION_KEY with 32 random bytes in base64.');
+    throw new GitHubEncryptionKeyError('Configure GITHUB_TOKEN_ENCRYPTION_KEY with 32 random bytes in base64.');
   }
   return key;
 }
@@ -64,7 +72,7 @@ export async function saveGitHubConnection(accountId: string, token: string, des
     encrypted_token: encrypt(token, accountId),
     ...destination,
   });
-  if (error) throw new Error('Could not store the GitHub connection. Check the server database setup.');
+  if (error) throw new GitHubConnectionWriteError(/^[A-Z0-9]{5,8}$/.test(error.code) ? error.code : 'unknown');
 }
 
 export async function updateGitHubDestination(accountId: string, destination: Destination) {
