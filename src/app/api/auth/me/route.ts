@@ -1,29 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
-import jwt from 'jsonwebtoken';
-
-const JWT_SECRET = process.env.JWT_SECRET || 'syntra_super_secret_jwt_key_2026';
+import { readSession } from '@/lib/server-session';
+import { getGitHubDestination } from '@/lib/github-credentials';
 
 export async function GET(req: NextRequest) {
-  const token = req.cookies.get('syntra_session')?.value;
-
-  if (!token) {
-    return NextResponse.json({ authenticated: false }, { status: 401 });
+  const session = readSession(req);
+  if (!session) {
+    const response = NextResponse.json({ authenticated: false }, { status: 401 });
+    if (req.cookies.has('syntra_session')) response.cookies.delete('syntra_session');
+    return response;
   }
 
+  const { githubAccountId, version, ...user } = session;
   try {
-    const payload = jwt.verify(token, JWT_SECRET) as any;
-
-    // NEVER expose raw tokens/credentials to the frontend!
-    const { githubToken, ...safeUser } = payload;
-
+    const destination = githubAccountId ? await getGitHubDestination(githubAccountId) : null;
     return NextResponse.json({
       authenticated: true,
       user: {
-        ...safeUser,
-        hasGithubToken: Boolean(githubToken),
+        ...user,
+        githubConnected: Boolean(destination),
+        githubOwner: destination?.github_owner,
+        githubRepo: destination?.github_repo,
+        githubBranch: destination?.github_branch,
       },
-    });
+    }, { headers: { 'Cache-Control': 'no-store' } });
   } catch {
-    return NextResponse.json({ authenticated: false }, { status: 401 });
+    return NextResponse.json({ error: 'GitHub connection storage is unavailable.' }, { status: 503 });
   }
 }

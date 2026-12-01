@@ -83,7 +83,7 @@ export const ExtensionGuideModal: React.FC<ExtensionGuideModalProps> = ({ isOpen
               <div>
                 <h4 className="font-bold text-white">Done! Solve any LeetCode problem</h4>
                 <p className="text-zinc-400 mt-0.5">
-                  Click the extension puzzle icon to enter your GitHub token. Whenever you get an <span className="text-emerald-400 font-semibold">Accepted</span> submission on LeetCode, it automatically syncs to GitHub!
+                  Open Syntra, sign in with GitHub, and select your sync repository in settings. Whenever you get an <span className="text-emerald-400 font-semibold">Accepted</span> submission on LeetCode, it automatically syncs to GitHub!
                 </p>
               </div>
             </div>

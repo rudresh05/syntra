@@ -1,55 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import jwt from 'jsonwebtoken';
-import { supabaseServer } from '@/lib/supabase';
+import { readSession } from '@/lib/server-session';
+import { getGitHubConnection } from '@/lib/github-credentials';
 import { EXTERNAL_SERVICES } from '@/config/api';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'syntra_super_secret_jwt_key_2026';
 const GITHUB_API_URL = EXTERNAL_SERVICES.GITHUB_API_URL;
-const DEFAULT_REPO = EXTERNAL_SERVICES.DEFAULT_GITHUB_REPO;
 
 export async function GET(req: NextRequest) {
   try {
-    const sessionCookie = req.cookies.get('syntra_session')?.value;
-    let authToken = '';
-    let authOwner = '';
-    let authRepo = '';
-
-    // 1. Read from HttpOnly syntra_session cookie
-    if (sessionCookie) {
-      try {
-        const sessionUser = jwt.verify(sessionCookie, JWT_SECRET) as any;
-        if (sessionUser) {
-          authToken = sessionUser.githubToken || '';
-          authOwner = sessionUser.githubOwner || sessionUser.username || '';
-          authRepo = sessionUser.githubRepo || DEFAULT_REPO;
-        }
-      } catch {}
-    }
-
-    // 2. If token missing, check Supabase profile using server role
-    if (!authToken && authOwner) {
-      try {
-        const { data: profile } = await supabaseServer
-          .from('profiles')
-          .select('github_token, github_repo')
-          .eq('github_username', authOwner)
-          .single();
-
-        if (profile?.github_token) {
-          authToken = profile.github_token;
-          authRepo = profile.github_repo || authRepo;
-        }
-      } catch (dbErr) {
-        console.error('Supabase profile lookup error:', dbErr);
-      }
-    }
-
-    // Check query params if provided
-    const url = new URL(req.url);
-    const queryOwner = url.searchParams.get('owner') || authOwner;
-    const queryRepo = url.searchParams.get('repo') || authRepo || DEFAULT_REPO;
-
-    if (!authToken || !queryOwner) {
+    const session = readSession(req);
+    const connection = session?.githubAccountId ? await getGitHubConnection(session.githubAccountId) : null;
+    if (!connection) {
       return NextResponse.json(
         {
           success: false,
@@ -61,16 +21,16 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // 3. Fetch real commits from GitHub API
+    const query = new URLSearchParams({ per_page: '100', sha: connection.github_branch });
     const response = await fetch(
-      `${GITHUB_API_URL}/repos/${queryOwner}/${queryRepo}/commits?per_page=100`,
+      `${GITHUB_API_URL}/repos/${connection.github_owner}/${connection.github_repo}/commits?${query}`,
       {
         headers: {
-          Authorization: `Bearer ${authToken}`,
+          Authorization: `Bearer ${connection.token}`,
           Accept: 'application/vnd.github.v3+json',
           'User-Agent': 'Syntra-App',
         },
-        next: { revalidate: 60 }, // cache for 60 seconds
+        cache: 'no-store',
       }
     );
 
@@ -123,11 +83,11 @@ export async function GET(req: NextRequest) {
       totalCommits: commitsData.length,
       recentCommits,
     });
-  } catch (error: any) {
+  } catch {
     return NextResponse.json(
       {
         success: false,
-        error: error.message,
+        error: 'Could not load GitHub commits.',
         commitsByDate: {},
         totalCommits: 0,
       },

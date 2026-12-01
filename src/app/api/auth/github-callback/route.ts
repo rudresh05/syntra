@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import jwt from 'jsonwebtoken';
+import { getGitHubDestination, saveGitHubConnection } from '@/lib/github-credentials';
+import { setSession, signSession } from '@/lib/server-session';
 import { EXTERNAL_SERVICES } from '@/config/api';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'syntra_super_secret_jwt_key_2026';
 const CLIENT_ID = process.env.GITHUB_CLIENT_ID;
 const CLIENT_SECRET = process.env.GITHUB_CLIENT_SECRET;
 const DEFAULT_REPO = EXTERNAL_SERVICES.DEFAULT_GITHUB_REPO;
@@ -12,13 +12,23 @@ export async function GET(req: NextRequest) {
   const code = searchParams.get('code');
   const origin = req.nextUrl.origin;
 
-  if (!code) {
-    return NextResponse.redirect(`${origin}?auth_error=No+authorization+code+provided`);
+  const state = searchParams.get('state');
+  const errorRedirect = (message: string) => {
+    const url = new URL('/', origin);
+    url.searchParams.set('auth_error', message);
+    const response = NextResponse.redirect(url);
+    response.cookies.delete('syntra_oauth_state');
+    return response;
+  };
+
+  if (!code || !state || state !== req.cookies.get('syntra_oauth_state')?.value) {
+    return errorRedirect('GitHub authorization expired. Start again in Syntra.');
   }
 
   try {
     const tokenRes = await fetch(EXTERNAL_SERVICES.GITHUB_OAUTH_TOKEN_URL, {
       method: 'POST',
+      cache: 'no-store',
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
@@ -27,20 +37,20 @@ export async function GET(req: NextRequest) {
         client_id: CLIENT_ID,
         client_secret: CLIENT_SECRET,
         code,
+        redirect_uri: new URL('/api/auth/github-callback', origin).href,
       }),
     });
 
     const tokenData = await tokenRes.json();
 
     if (tokenData.error || !tokenData.access_token) {
-      return NextResponse.redirect(
-        `${origin}?auth_error=${encodeURIComponent(tokenData.error_description || 'GitHub OAuth failed')}`
-      );
+      return errorRedirect('GitHub declined authorization.');
     }
 
     const accessToken = tokenData.access_token;
 
     const userRes = await fetch(EXTERNAL_SERVICES.GITHUB_USER_API_URL, {
+      cache: 'no-store',
       headers: {
         Authorization: `Bearer ${accessToken}`,
         'User-Agent': 'Syntra-App',
@@ -48,6 +58,16 @@ export async function GET(req: NextRequest) {
     });
 
     const ghUser = await userRes.json();
+    if (!userRes.ok || !Number.isSafeInteger(ghUser.id) || typeof ghUser.login !== 'string') {
+      return errorRedirect('Could not verify the GitHub account.');
+    }
+
+    const accountId = String(ghUser.id);
+    const destination = await getGitHubDestination(accountId) || {
+      github_owner: ghUser.login,
+      github_repo: DEFAULT_REPO,
+      github_branch: 'main',
+    };
 
     const userSession = {
       id: 'gh_' + ghUser.id,
@@ -55,11 +75,11 @@ export async function GET(req: NextRequest) {
       email: ghUser.email || `${ghUser.login}@users.noreply.github.com`,
       avatarUrl: ghUser.avatar_url,
       authProvider: 'github' as const,
-      githubToken: accessToken,
-      githubOwner: ghUser.login,
-      githubRepo: DEFAULT_REPO,
       createdAt: new Date().toISOString(),
     };
+
+    const jwtToken = signSession(userSession, accountId);
+    await saveGitHubConnection(accountId, accessToken, destination);
 
     // Auto-save/upsert user profile into Supabase Database using server role
     try {
@@ -67,9 +87,8 @@ export async function GET(req: NextRequest) {
       await supabaseServer.from('profiles').upsert(
         {
           github_username: ghUser.login,
-          github_repo: DEFAULT_REPO,
-          github_branch: 'main',
-          github_token: accessToken,
+          github_repo: destination.github_repo,
+          github_branch: destination.github_branch,
           avatar_url: ghUser.avatar_url,
           updated_at: new Date().toISOString(),
         },
@@ -79,22 +98,15 @@ export async function GET(req: NextRequest) {
       console.error('Supabase profile sync note:', dbErr);
     }
 
-    const jwtToken = jwt.sign(userSession, JWT_SECRET, { expiresIn: '30d' });
-
     // Clean server-side redirect with HttpOnly cookie (zero token leakage to frontend HTML/JS)
     const redirectUrl = new URL('/?auth_success=true', origin);
     const response = NextResponse.redirect(redirectUrl);
 
-    response.cookies.set('syntra_session', jwtToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 30 * 24 * 60 * 60,
-      path: '/',
-    });
+    setSession(response, jwtToken, req.nextUrl.protocol === 'https:');
+    response.cookies.delete('syntra_oauth_state');
 
     return response;
-  } catch (error: any) {
-    return NextResponse.redirect(`${origin}?auth_error=${encodeURIComponent(error.message)}`);
+  } catch {
+    return errorRedirect('Could not save the GitHub connection. Check the Syntra server setup.');
   }
 }

@@ -8,7 +8,6 @@ export const API_ENDPOINTS = {
   AUTH_ME: '/api/auth/me',
   AUTH_GITHUB_URL: '/api/auth/github-url',
   AUTH_GITHUB_CALLBACK: '/api/auth/github-callback',
-  AUTH_GITHUB_PAT: '/api/auth/github-pat',
   AUTH_LOGIN: '/api/auth/login',
   AUTH_REGISTER: '/api/auth/register',
   AUTH_LOGOUT: '/api/auth/logout',

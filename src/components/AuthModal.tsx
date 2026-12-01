@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { X, Github, User, Mail, Lock, Key, ArrowRight, AlertCircle, Sparkles } from 'lucide-react';
+import { X, Github, User, Mail, Lock, AlertCircle } from 'lucide-react';
 import { UserSession } from '@/lib/auth-cookies';
 import { API_ENDPOINTS } from '@/config/api';
 
@@ -12,16 +12,9 @@ interface AuthModalProps {
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess }) => {
-  if (!isOpen) return null;
-
-  const [mode, setMode] = useState<'oauth' | 'pat' | 'login' | 'register'>('oauth');
+  const [mode, setMode] = useState<'oauth' | 'login' | 'register'>('oauth');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  // Form states
-  const [githubToken, setGithubToken] = useState('');
-  const [githubOwner, setGithubOwner] = useState('');
-  const [githubRepo, setGithubRepo] = useState('');
 
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -40,36 +33,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
         // Redirect to GitHub OAuth Authorization Page
         window.location.href = data.url;
       } else {
-        // Fallback to Token sign in if OAuth Client ID is not set in env
-        setMode('pat');
-        setErrorMsg('To use 1-click OAuth, add GITHUB_CLIENT_ID to .env. You can sign in using your GitHub Token below!');
+        setErrorMsg('GitHub sign-in needs to be configured on the Syntra server.');
       }
-    } catch (err: any) {
-      setMode('pat');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleGitHubPATLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setErrorMsg(null);
-
-    try {
-      const res = await fetch(API_ENDPOINTS.AUTH_GITHUB_PAT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: githubToken, owner: githubOwner, repo: githubRepo }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'GitHub connection failed');
-
-      onSuccess(data.user);
-      onClose();
-    } catch (err: any) {
-      setErrorMsg(err.message);
+    } catch {
+      setErrorMsg('Could not start GitHub sign-in.');
     } finally {
       setLoading(false);
     }
@@ -123,6 +90,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
     }
   };
 
+  if (!isOpen) return null;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
       <div className="bg-zinc-900 border border-zinc-800 w-full max-w-md rounded-2xl p-6 shadow-2xl space-y-5 relative">
@@ -171,16 +140,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
         </div>
 
         {/* Auth Mode Tabs */}
-        <div className="grid grid-cols-3 gap-1 bg-zinc-950 p-1 rounded-xl border border-zinc-800 text-xs font-semibold">
-          <button
-            onClick={() => { setMode('pat'); setErrorMsg(null); }}
-            className={`py-2 rounded-lg transition-all flex items-center justify-center gap-1 ${
-              mode === 'pat' ? 'bg-zinc-800 text-white' : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <Key className="w-3 h-3 text-emerald-400" />
-            <span>GitHub PAT</span>
-          </button>
+        <div className="grid grid-cols-2 gap-1 bg-zinc-950 p-1 rounded-xl border border-zinc-800 text-xs font-semibold">
           <button
             onClick={() => { setMode('login'); setErrorMsg(null); }}
             className={`py-2 rounded-lg transition-all ${
@@ -198,60 +158,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
             Register
           </button>
         </div>
-
-        {/* Mode 1: GitHub PAT Token Login */}
-        {mode === 'pat' && (
-          <form onSubmit={handleGitHubPATLogin} className="space-y-3 text-xs">
-            <div>
-              <label className="block font-semibold text-zinc-300 mb-1 flex items-center gap-1">
-                <Key className="w-3.5 h-3.5 text-emerald-400" /> GitHub Token (PAT)
-              </label>
-              <input
-                type="password"
-                placeholder="ghp_xxxxxxxxxxxxxxxx"
-                value={githubToken}
-                onChange={(e) => setGithubToken(e.target.value)}
-                required
-                className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-zinc-200 focus:outline-none focus:border-emerald-500/50"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block font-semibold text-zinc-300 mb-1">GitHub Username</label>
-                <input
-                  type="text"
-                  placeholder="e.g. rudra"
-                  value={githubOwner}
-                  onChange={(e) => setGithubOwner(e.target.value)}
-                  required
-                  className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-zinc-200 focus:outline-none focus:border-emerald-500/50"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-zinc-300 mb-1">Repo Name</label>
-                <input
-                  type="text"
-                  placeholder="leetcode-solutions"
-                  value={githubRepo}
-                  onChange={(e) => setGithubRepo(e.target.value)}
-                  required
-                  className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-zinc-200 focus:outline-none focus:border-emerald-500/50"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-600 font-bold text-zinc-950 text-xs rounded-xl transition-all shadow-md shadow-emerald-500/20 disabled:opacity-50 flex items-center justify-center space-x-2"
-            >
-              <Github className="w-4 h-4" />
-              <span>{loading ? 'Authenticating...' : 'Sign In with Token'}</span>
-            </button>
-          </form>
-        )}
 
         {/* Mode 2: Manual Login */}
         {mode === 'login' && (

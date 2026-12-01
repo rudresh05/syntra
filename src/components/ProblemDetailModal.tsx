@@ -11,6 +11,7 @@ interface ProblemDetailModalProps {
   onClose: () => void;
   onUpdateProblem: (updated: Problem) => void;
   onPushToGitHub: (problem: Problem) => void;
+  pushingId: Problem['id'] | null;
 }
 
 export const ProblemDetailModal: React.FC<ProblemDetailModalProps> = ({
@@ -19,6 +20,7 @@ export const ProblemDetailModal: React.FC<ProblemDetailModalProps> = ({
   onClose,
   onUpdateProblem,
   onPushToGitHub,
+  pushingId,
 }) => {
   if (!isOpen || !problem) return null;
 
@@ -211,10 +213,11 @@ export const ProblemDetailModal: React.FC<ProblemDetailModalProps> = ({
             <button
               type="button"
               onClick={handlePushNow}
+              disabled={pushingId !== null}
               className="py-2.5 px-4 rounded-xl bg-slate-900 border border-slate-700 hover:border-emerald-500/50 text-slate-200 font-bold text-xs flex items-center justify-center space-x-2 hover:text-emerald-400 transition-all"
             >
               <Github className="w-4 h-4" />
-              <span>Push to GitHub</span>
+              <span>{pushingId === problem.id ? 'Syncing...' : 'Push to GitHub'}</span>
             </button>
 
             <div className="flex items-center gap-2">

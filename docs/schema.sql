@@ -8,7 +8,6 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     github_username VARCHAR(255) UNIQUE NOT NULL,
     github_repo VARCHAR(255) DEFAULT 'leetcode-dsa-solutions',
     github_branch VARCHAR(50) DEFAULT 'main',
-    github_token TEXT,
     leetcode_username VARCHAR(255),
     avatar_url TEXT,
     created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL,
@@ -83,3 +82,20 @@ CREATE POLICY "Allow public select submissions" ON public.problem_submissions FO
 CREATE POLICY "Allow public insert submissions" ON public.problem_submissions FOR INSERT WITH CHECK (true);
 CREATE POLICY "Allow public update submissions" ON public.problem_submissions FOR UPDATE USING (true);
 CREATE POLICY "Allow public delete submissions" ON public.problem_submissions FOR DELETE USING (true);
+
+-- Server-only storage for encrypted GitHub OAuth credentials.
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS public.github_connections (
+    github_account_id TEXT PRIMARY KEY,
+    github_owner TEXT NOT NULL,
+    github_repo TEXT NOT NULL,
+    github_branch TEXT NOT NULL,
+    encrypted_token TEXT NOT NULL
+);
+
+ALTER TABLE public.github_connections ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.github_connections FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.github_connections TO service_role;
+
+COMMIT;

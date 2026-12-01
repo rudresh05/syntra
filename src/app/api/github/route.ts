@@ -1,21 +1,56 @@
 import { NextRequest, NextResponse } from 'next/server';
-import jwt from 'jsonwebtoken';
+import { readSession } from '@/lib/server-session';
+import { getGitHubConnection, updateGitHubDestination } from '@/lib/github-credentials';
 import { pushProblemToGitHub } from '@/lib/github';
 import { supabaseServer } from '@/lib/supabase';
 import { EXTERNAL_SERVICES } from '@/config/api';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'syntra_super_secret_jwt_key_2026';
-const DEFAULT_REPO = EXTERNAL_SERVICES.DEFAULT_GITHUB_REPO;
+export async function PATCH(req: NextRequest) {
+  const session = readSession(req);
+  if (!session?.githubAccountId) {
+    return NextResponse.json({ error: 'Sign in with GitHub to set a sync destination.' }, { status: 401 });
+  }
+
+  try {
+    const { owner, repo, branch } = await req.json();
+    if (typeof owner !== 'string' || !/^[a-zA-Z0-9-]+$/.test(owner) ||
+        typeof repo !== 'string' || !/^[a-zA-Z0-9_.-]+$/.test(repo) || /^\.{1,2}$/.test(repo) ||
+        typeof branch !== 'string' || !branch.trim()) {
+      return NextResponse.json({ error: 'Enter a valid GitHub owner, repository, and branch.' }, { status: 400 });
+    }
+
+    const connection = await getGitHubConnection(session.githubAccountId);
+    if (!connection) return NextResponse.json({ error: 'Reconnect GitHub to continue.' }, { status: 401 });
+
+    const reference = new URLSearchParams({ sha: branch, per_page: '1' });
+    const check = await fetch(EXTERNAL_SERVICES.GITHUB_API_URL + '/repos/' + owner + '/' + repo + '/commits?' + reference, {
+      headers: { Authorization: 'Bearer ' + connection.token },
+      cache: 'no-store',
+      redirect: 'error',
+    });
+    if (!check.ok) {
+      return NextResponse.json({ error: 'Could not access that repository and branch through GitHub.' }, { status: 422 });
+    }
+
+    await updateGitHubDestination(session.githubAccountId, { github_owner: owner, github_repo: repo, github_branch: branch });
+    return NextResponse.json({ success: true });
+  } catch {
+    return NextResponse.json({ error: 'Could not save the GitHub destination.' }, { status: 500 });
+  }
+}
 
 export async function POST(req: NextRequest) {
   try {
+    const session = readSession(req);
+    if (!session?.githubAccountId) {
+      return NextResponse.json({ error: 'Sign in to Syntra with GitHub to sync solutions.' }, { status: 401 });
+    }
+    if (req.headers.get('content-type')?.split(';')[0] !== 'application/json') {
+      return NextResponse.json({ error: 'Expected application/json.' }, { status: 415 });
+    }
     const body = await req.json();
 
     const {
-      token,
-      owner,
-      repo,
-      branch,
       problemNumber,
       problemTitle,
       problemSlug,
@@ -28,101 +63,28 @@ export async function POST(req: NextRequest) {
       description,
     } = body;
 
-    if (!problemTitle || !code || !language) {
+    if (typeof problemTitle !== 'string' || !problemTitle.trim() || typeof code !== 'string' || !code.trim() || !language) {
       return NextResponse.json(
         { error: 'Problem title, code, and language are required' },
         { status: 400 }
       );
     }
 
-    // Resolve credentials securely on the backend (zero token exposure to frontend)
-    let authToken = token;
-    let authOwner = owner;
-    let authRepo = repo;
-    let authBranch = branch || 'main';
-
-    // 1. Read from HttpOnly syntra_session cookie
-    const sessionCookie = req.cookies.get('syntra_session')?.value;
-    let sessionUser: any = null;
-
-    if (sessionCookie) {
-      try {
-        sessionUser = jwt.verify(sessionCookie, JWT_SECRET) as any;
-        if (sessionUser) {
-          authToken = authToken || sessionUser.githubToken;
-          authOwner = authOwner || sessionUser.githubOwner || sessionUser.username;
-          authRepo = authRepo || sessionUser.githubRepo;
-        }
-      } catch {}
-    }
-
-    // 2. If token is still missing, lookup user profile in Supabase using server role
-    if (!authToken && authOwner) {
-      try {
-        const { data: profile } = await supabaseServer
-          .from('profiles')
-          .select('github_token, github_repo, github_branch')
-          .eq('github_username', authOwner)
-          .single();
-
-        if (profile?.github_token) {
-          authToken = profile.github_token;
-          authRepo = authRepo || profile.github_repo;
-          authBranch = authBranch || profile.github_branch || 'main';
-        }
-      } catch (dbErr) {
-        console.error('Supabase profile lookup error:', dbErr);
-      }
-    }
-
-    authRepo = authRepo || DEFAULT_REPO;
-
-    if (!authToken || !authOwner) {
-      return NextResponse.json(
-        { error: 'GitHub authentication missing. Please connect your GitHub account.' },
-        { status: 401 }
-      );
+    const connection = await getGitHubConnection(session.githubAccountId);
+    if (!connection) {
+      return NextResponse.json({ error: 'Reconnect GitHub to sync solutions.' }, { status: 401 });
     }
 
     const resolvedSlug = problemSlug || problemTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-
-    // 0. Check Supabase for existing push to prevent duplicate commits
-    try {
-      const { data: existingProfile } = await supabaseServer
-        .from('profiles')
-        .select('id')
-        .eq('github_username', authOwner)
-        .single();
-
-      if (existingProfile?.id) {
-        const { data: existingSub } = await supabaseServer
-          .from('problem_submissions')
-          .select('id, github_url, code')
-          .eq('user_id', existingProfile.id)
-          .eq('title_slug', resolvedSlug)
-          .single();
-
-        if (existingSub && existingSub.github_url && !body.forcePush) {
-          // If already pushed and code hasn't changed, return without redundant commit!
-          if (existingSub.code?.trim() === code.trim()) {
-            return NextResponse.json({
-              success: true,
-              alreadyPushed: true,
-              githubUrl: existingSub.github_url,
-              message: `Problem #${problemNumber} ${problemTitle} is already synced to GitHub with identical code.`,
-            });
-          }
-        }
-      }
-    } catch (checkErr) {
-      console.log('Duplicate check note:', checkErr);
+    if (typeof resolvedSlug !== 'string' || !/^[a-z0-9-]+$/.test(resolvedSlug)) {
+      return NextResponse.json({ error: 'Invalid problem slug.' }, { status: 400 });
     }
 
     const result = await pushProblemToGitHub({
-      token: authToken,
-      owner: authOwner,
-      repo: authRepo,
-      branch: authBranch,
+      token: connection.token,
+      owner: connection.github_owner,
+      repo: connection.github_repo,
+      branch: connection.github_branch,
       problemNumber: Number(problemNumber) || 0,
       problemTitle,
       problemSlug: resolvedSlug,
@@ -140,7 +102,7 @@ export async function POST(req: NextRequest) {
       const { data: profile } = await supabaseServer
         .from('profiles')
         .select('id')
-        .eq('github_username', authOwner)
+        .eq('github_username', session.username)
         .single();
 
       if (profile?.id) {
@@ -149,7 +111,7 @@ export async function POST(req: NextRequest) {
             user_id: profile.id,
             problem_number: Number(problemNumber) || 0,
             title: problemTitle,
-            title_slug: problemSlug || problemTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+            title_slug: resolvedSlug,
             difficulty: difficulty || 'Medium',
             topics: topics || [],
             code,
@@ -169,12 +131,13 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      alreadyPushed: result.alreadyPushed,
       githubUrl: result.githubUrl,
     });
-  } catch (error: any) {
-    console.error('GitHub API error:', error);
+  } catch {
+    console.error('GitHub solution sync failed.');
     return NextResponse.json(
-      { error: error.message || 'Failed to push to GitHub' },
+      { error: 'Failed to push to GitHub. Check your connection and repository permissions.' },
       { status: 500 }
     );
   }

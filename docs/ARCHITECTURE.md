@@ -20,7 +20,7 @@ Syntra is a full-stack platform for automated LeetCode solution syncing to GitHu
 | `/api/auth/me` | `GET` | Verifies and reads `syntra_session` cookie for active user session |
 | `/api/auth/github-url` | `GET` | Generates GitHub OAuth authorization URL |
 | `/api/auth/github-callback`| `GET` | Handles GitHub OAuth code exchange, fetches GitHub profile & sets session cookie |
-| `/api/auth/github-pat` | `POST` | Validates GitHub PAT token & sets session cookie |
+| `/api/github` | `PATCH` | Validates and saves the GitHub sync destination |
 | `/api/auth/login` | `POST` | Manual user login with Username/Email & Password |
 | `/api/auth/register` | `POST` | Manual user registration |
 | `/api/auth/logout` | `POST` | Clears `syntra_session` cookie |
@@ -34,5 +34,5 @@ Syntra is a full-stack platform for automated LeetCode solution syncing to GitHu
 The Manifest V3 extension intercepts LeetCode submissions:
 
 1. **Content Script (`content.js`)**: Injected into `https://leetcode.com/problems/*`. Listens for "Accepted" status on code submission, extracts title, slug, code, language, runtime, memory, and description.
-2. **Background Worker (`background.js`)**: Reads GitHub credentials from `chrome.storage.sync` and pushes code directly to GitHub repository via GitHub REST API.
-3. **Popup Interface (`popup.html` / `popup.js`)**: Allows user to test GitHub token & view sync history.
+2. **Background Worker (`background.js`)**: Submits solutions to Syntra using the HttpOnly session cookie. The server decrypts the OAuth credential when making GitHub requests.
+3. **Popup Interface (`popup.html` / `popup.js`)**: Shows connection status and recent syncs.

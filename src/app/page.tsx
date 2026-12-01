@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Problem, GitHubConfig } from '@/types/dsa';
 import { INITIAL_PROBLEMS } from '@/data/sheetsData';
 import { Navbar } from '@/components/Navbar';
 import { DashboardStats } from '@/components/DashboardStats';
 import { ProblemList } from '@/components/ProblemList';
 import { RoadmapSheetView } from '@/components/RoadmapSheetView';
+import { GitHubSyncPanel } from '@/components/GitHubSyncPanel';
 import { GitHubSettingsModal } from '@/components/GitHubSettingsModal';
 import { ExtensionGuideModal } from '@/components/ExtensionGuideModal';
 import { ProblemDetailModal } from '@/components/ProblemDetailModal';
@@ -16,9 +17,9 @@ import { LeetCodeLinkModal } from '@/components/LeetCodeLinkModal';
 import { CommandPaletteModal } from '@/components/CommandPaletteModal';
 import { LandingPage } from '@/components/LandingPage';
 import { UserProfileView } from '@/components/UserProfileView';
-import { UserSession, getSessionCookie, removeSessionCookie } from '@/lib/auth-cookies';
+import { UserSession } from '@/lib/auth-cookies';
 import { API_ENDPOINTS } from '@/config/api';
-import { Puzzle, Github, CheckCircle2, AlertTriangle, ArrowRight, Sparkles, RefreshCw } from 'lucide-react';
+import { Sparkles, RefreshCw } from 'lucide-react';
 
 export default function Home() {
   const [problems, setProblems] = useState<Problem[]>([]);
@@ -28,7 +29,6 @@ export default function Home() {
   const [leetcodeUsername, setLeetcodeUsername] = useState<string>('');
 
   const [githubConfig, setGithubConfig] = useState<GitHubConfig>({
-    token: '',
     username: '',
     repo: '',
     branch: 'main',
@@ -45,6 +45,11 @@ export default function Home() {
   const [selectedProblem, setSelectedProblem] = useState<Problem | null>(null);
   const [currentStreak, setCurrentStreak] = useState(1);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>();
+  const activePush = useRef<Problem['id'] | null>(null);
+  const [pushingId, setPushingId] = useState<Problem['id'] | null>(null);
+
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
 
   // Global keyboard shortcut for Spotlight / Command Palette (⌘K / Ctrl+K)
   useEffect(() => {
@@ -58,28 +63,8 @@ export default function Home() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Load User Session from Cookies on mount
   useEffect(() => {
-    // Quick synchronous cookie check first
-    const localSession = getSessionCookie();
-    if (localSession) {
-      setUser(localSession);
-      if (localSession.githubToken && localSession.githubOwner && localSession.githubRepo) {
-        setGithubConfig({
-          token: localSession.githubToken,
-          username: localSession.githubOwner,
-          repo: localSession.githubRepo,
-          branch: 'main',
-          isConfigured: true,
-        });
-      }
-    }
-
-    // Safety timeout to ensure loading screen never gets stuck
-    const safetyTimer = setTimeout(() => {
-      setLoadingAuth(false);
-    }, 400);
-
+    localStorage.removeItem('leetcode_dsa_github_config');
     // Verify session with server
     fetch(API_ENDPOINTS.AUTH_ME)
       .then((res) => res.json())
@@ -111,27 +96,22 @@ export default function Home() {
               })
               .catch(() => {});
           }
-
           setGithubConfig({
-            token: '', // Never store raw tokens in frontend state
-            username: data.user.githubOwner || data.user.username || '',
+            username: data.user.githubOwner || data.user.username,
             repo: data.user.githubRepo || 'leetcode-dsa-solutions',
-            branch: 'main',
-            isConfigured: Boolean(data.user.hasGithubToken || data.user.authProvider === 'github'),
+            branch: data.user.githubBranch || 'main',
+            isConfigured: Boolean(data.user.githubConnected),
           });
-        } else if (!localSession) {
-          setUser(null);
         }
       })
-      .catch(() => {
-        if (localSession) setUser(localSession);
-      })
+      .catch(() => setUser(null))
       .finally(() => {
-        clearTimeout(safetyTimer);
         setLoadingAuth(false);
-        if (typeof window !== 'undefined' && window.location.search.includes('auth_success')) {
+        const url = new URL(window.location.href);
+        const error = url.searchParams.get('auth_error');
+        if (error || url.searchParams.has('auth_success')) {
           window.history.replaceState({}, '', '/');
-          showToast('Logged in with GitHub successfully!');
+          showToast(error || 'GitHub connected.');
         }
       });
 
@@ -178,32 +158,26 @@ export default function Home() {
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 3000);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToastMsg(null), 3500);
   };
 
   const handleSaveGitHubConfig = (newConfig: GitHubConfig) => {
     setGithubConfig(newConfig);
-    localStorage.setItem('leetcode_dsa_github_config', JSON.stringify(newConfig));
     showToast(`GitHub repository linked: ${newConfig.username}/${newConfig.repo}`);
   };
 
   const handleAuthSuccess = (userSession: UserSession) => {
     setUser(userSession);
     showToast(`Welcome @${userSession.username}! Logged in successfully.`);
-    if (userSession.githubToken && userSession.githubOwner && userSession.githubRepo) {
-      handleSaveGitHubConfig({
-        token: userSession.githubToken,
-        username: userSession.githubOwner,
-        repo: userSession.githubRepo,
-        branch: 'main',
-        isConfigured: true,
-      });
-    }
+    setGithubConfig({
+      username: '', repo: '', branch: 'main', isConfigured: false,
+    });
   };
 
   const handleLogout = async () => {
     await fetch(API_ENDPOINTS.AUTH_LOGOUT, { method: 'POST' });
-    removeSessionCookie();
+    setGithubConfig({ username: '', repo: '', branch: 'main', isConfigured: false });
     setUser(null);
     showToast('Logged out of Syntra.');
   };
@@ -264,7 +238,8 @@ export default function Home() {
   };
 
   const handlePushToGitHub = async (problem: Problem) => {
-    if (!githubConfig.isConfigured && !user?.hasGithubToken && user?.authProvider !== 'github') {
+    if (activePush.current !== null) return;
+    if (!githubConfig.isConfigured && !user?.githubConnected) {
       setIsGitHubModalOpen(true);
       return;
     }
@@ -276,16 +251,14 @@ export default function Home() {
       return;
     }
 
-    showToast(`Pushing #${problem.number} ${problem.title} to GitHub...`);
+    activePush.current = problem.id;
+    setPushingId(problem.id);
 
     try {
       const res = await fetch(API_ENDPOINTS.GITHUB_SYNC, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          owner: githubConfig.username || user?.username,
-          repo: githubConfig.repo || 'leetcode-dsa-solutions',
-          branch: githubConfig.branch || 'main',
           problemNumber: problem.number,
           problemTitle: problem.title,
           problemSlug: problem.titleSlug,
@@ -302,18 +275,16 @@ export default function Home() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to push');
 
-      const updated: Problem = {
-        ...problem,
-        githubUrl: data.githubUrl,
-        solved: true,
-      };
+      const syncResult = { githubUrl: data.githubUrl, solved: true };
+      setProblems(prev => prev.map(p => p.id === problem.id ? { ...p, ...syncResult } : p));
+      setSelectedProblem(prev => prev?.id === problem.id ? { ...prev, ...syncResult } : prev);
 
-      setProblems((prev) => prev.map((p) => (p.id === problem.id ? updated : p)));
-      if (selectedProblem?.id === problem.id) setSelectedProblem(updated);
-
-      showToast(`Pushed #${problem.number} ${problem.title} to GitHub!`);
-    } catch (err: any) {
-      showToast(`GitHub Sync Error: ${err.message}`);
+      showToast(data.alreadyPushed ? problem.title + ' is already up to date.' : 'Synced ' + problem.title + ' to GitHub.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not sync to GitHub.');
+    } finally {
+      activePush.current = null;
+      setPushingId(null);
     }
   };
 
@@ -354,7 +325,7 @@ export default function Home() {
 
       {/* Toast Notification */}
       {toastMsg && (
-        <div className="fixed bottom-6 right-6 z-50 specular-card border border-emerald-500/60 text-emerald-300 text-xs font-semibold px-4 py-3 rounded-2xl shadow-2xl flex items-center space-x-2.5 animate-bounce">
+        <div role="status" className="fixed bottom-6 right-6 z-50 specular-card border border-emerald-500/60 text-emerald-300 text-xs font-semibold px-4 py-3 rounded-2xl shadow-2xl flex items-center space-x-2.5">
           <Sparkles className="w-4 h-4 text-emerald-400" />
           <span>{toastMsg}</span>
         </div>
@@ -380,7 +351,7 @@ export default function Home() {
 
       <main className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-8 pb-24 md:pb-8 space-y-6 sm:space-y-8 relative z-10">
         {/* LeetCode Sync Banner if LeetCode not linked */}
-        {!leetcodeUsername && activeTab !== 'profile' && (
+        {!leetcodeUsername && activeTab !== 'profile' && activeTab !== 'extension' && (
           <div className="specular-card border border-amber-500/40 p-5 rounded-2xl flex flex-col md:flex-row items-center justify-between gap-4 shadow-xl">
             <div className="flex items-center space-x-3.5">
               <div className="p-3 bg-amber-500/15 text-amber-400 rounded-xl border border-amber-500/30 flex-shrink-0">
@@ -404,7 +375,7 @@ export default function Home() {
         )}
 
         {/* Dashboard Stats */}
-        {activeTab !== 'profile' && (
+        {activeTab !== 'profile' && activeTab !== 'extension' && (
           <DashboardStats
             problems={problems}
             currentStreak={currentStreak}
@@ -427,6 +398,7 @@ export default function Home() {
             onToggleRevision={handleToggleRevision}
             onOpenDetail={(problem) => setSelectedProblem(problem)}
             onPushToGitHub={handlePushToGitHub}
+            pushingId={pushingId}
           />
         )}
 
@@ -452,56 +424,11 @@ export default function Home() {
         )}
 
         {activeTab === 'extension' && (
-          <div className="specular-card rounded-2xl p-8 max-w-3xl mx-auto space-y-6 shadow-2xl">
-            <div className="flex items-center space-x-4 border-b border-slate-800 pb-6">
-              <div className="relative w-12 h-12 rounded-2xl overflow-hidden shadow-lg shadow-emerald-500/25 border border-emerald-500/40 flex-shrink-0">
-                <img src="/logo.png" alt="Syntra Logo" className="w-full h-full object-cover" />
-              </div>
-              <div>
-                <h2 className="text-2xl font-extrabold text-white">Syntra Chrome Extension Console</h2>
-                <p className="text-xs sm:text-sm text-slate-400">
-                  Zero-latency background engine that automatically commits accepted solutions from leetcode.com
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="p-4 bg-slate-950/80 rounded-xl border border-slate-800 space-y-2">
-                <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider">
-                  Extension Directory Location
-                </span>
-                <p className="font-mono text-xs text-emerald-400 break-all bg-slate-900 p-2.5 rounded-lg border border-slate-800">
-                  D:\react\rudra\leetcode_to_github\extension
-                </p>
-              </div>
-
-              <div className="p-4 bg-slate-950/80 rounded-xl border border-slate-800 space-y-2">
-                <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider">
-                  Connected GitHub Repository
-                </span>
-                <p className="text-xs text-white font-mono font-semibold">
-                  {githubConfig.isConfigured
-                    ? `${githubConfig.username}/${githubConfig.repo} (${githubConfig.branch})`
-                    : 'Not configured yet'}
-                </p>
-                <button
-                  onClick={() => setIsGitHubModalOpen(true)}
-                  className="text-xs text-emerald-400 hover:underline font-semibold inline-flex items-center gap-1 mt-1"
-                >
-                  <span>Configure Token & Branch</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            <button
-              onClick={() => setIsExtensionModalOpen(true)}
-              className="w-full py-3.5 bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-400 hover:from-emerald-400 hover:to-teal-300 font-extrabold text-slate-950 text-xs rounded-xl transition-all flex items-center justify-center space-x-2 shadow-lg shadow-emerald-500/25 hover:scale-[1.01] active:scale-[0.99]"
-            >
-              <span>Open 4-Step Chrome Extension Installation Modal</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
+          <GitHubSyncPanel
+            config={githubConfig}
+            onConfigure={() => setIsGitHubModalOpen(true)}
+            onShowGuide={() => setIsExtensionModalOpen(true)}
+          />
         )}
       </main>
 
@@ -522,6 +449,10 @@ export default function Home() {
       <GitHubSettingsModal
         isOpen={isGitHubModalOpen}
         onClose={() => setIsGitHubModalOpen(false)}
+        onConnect={() => {
+          setIsGitHubModalOpen(false);
+          setIsAuthModalOpen(true);
+        }}
         config={githubConfig}
         onSaveConfig={handleSaveGitHubConfig}
       />
@@ -537,6 +468,7 @@ export default function Home() {
         onClose={() => setSelectedProblem(null)}
         onUpdateProblem={handleUpdateProblem}
         onPushToGitHub={handlePushToGitHub}
+        pushingId={pushingId}
       />
 
       <AddProblemModal

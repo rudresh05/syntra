@@ -19,7 +19,6 @@ export interface SupabaseUserProfile {
   id: string;
   github_username: string;
   github_repo: string;
-  github_token?: string;
   leetcode_username?: string;
   created_at: string;
 }

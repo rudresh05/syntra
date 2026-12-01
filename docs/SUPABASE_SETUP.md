@@ -1,5 +1,7 @@
 # 🗄️ Supabase Database & Auth Setup Guide for SYNTRA
 
+Apply [the canonical schema](schema.sql) to create the service-only GitHub credential table, or [run the credential migration](github-credentials-migration.sql) for an existing installation.
+
 This guide explains how to set up **Supabase (PostgreSQL Database & Authentication)** for SYNTRA.
 
 ---
@@ -27,7 +29,6 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     github_username VARCHAR(255),
     github_repo VARCHAR(255) DEFAULT 'leetcode-dsa-solutions',
     github_branch VARCHAR(50) DEFAULT 'main',
-    github_token TEXT,
     leetcode_username VARCHAR(255),
     avatar_url TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,

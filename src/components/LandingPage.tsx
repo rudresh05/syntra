@@ -412,8 +412,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       a: 'Syntra runs a zero-latency Chrome extension with zero external trackers. The moment LeetCode outputs an "Accepted" verdict, the extension intercepts your solution code directly from the DOM, grabs execution stats (runtime & memory percentiles), packages a clean directory with Solution.java + README.md, and pushes it directly to your GitHub repository.',
     },
     {
-      q: 'Does Syntra expose my GitHub Personal Access Token or credentials?',
-      a: 'Never. Syntra is built with a 100% backend-controlled architecture. Sessions are cryptographically signed and stored securely on the server, and database interactions use protected service keys. Your tokens are completely invisible to client-side scripts, browser devtools, and localStorage.',
+      q: 'How does Syntra protect my GitHub connection?',
+      a: 'Connect through GitHub OAuth. Syntra encrypts the GitHub credential on the server and uses a separate HttpOnly session cookie for the dashboard and extension.',
     },
     {
       q: 'I code in Java. Is Java fully supported by default?',

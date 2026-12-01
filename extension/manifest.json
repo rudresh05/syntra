@@ -10,7 +10,6 @@
   ],
   "host_permissions": [
     "https://leetcode.com/*",
-    "https://api.github.com/*",
     "https://syntra.rudreshp.me/*",
     "http://localhost:3000/*"
   ],
@@ -19,13 +18,13 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://leetcode.com/problems/*"],
-      "js": ["config.js", "content.js"],
-      "run_at": "document_idle"
-    },
-    {
-      "matches": ["https://syntra.rudreshp.me/*", "http://localhost:3000/*"],
-      "js": ["config.js", "web-bridge.js"],
+      "matches": [
+        "https://leetcode.com/problems/*"
+      ],
+      "js": [
+        "config.js",
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ],

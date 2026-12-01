@@ -32,7 +32,6 @@ export interface Problem {
 }
 
 export interface GitHubConfig {
-  token: string;
   username: string;
   repo: string;
   branch: string;

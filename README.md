@@ -34,8 +34,8 @@ No manual copy-pasting. No messy commit histories. Every accepted solution is fo
 
 ### Chrome Extension Engine (Manifest V3)
 - **Real-Time DOM Mutation Observer**: Intercepts the green "Accepted" submission verdict on `leetcode.com` within milliseconds.
-- **Smart Duplicate Prevention**: Maintains a synchronized hash registry so identical submissions aren't pushed repeatedly.
-- **Automated Directory & README Formatting**: Generates clean folders like `#0001-two-sum/` containing `Solution.java` (or C++, Python, TS) and a rich `README.md` with difficulty badges, execution stats, and problem descriptions.
+- **Smart Duplicate Prevention**: Checks the selected repository and branch before writing either file. Identical files are skipped, while revised solutions and new language files can sync.
+- **Automated Directory & README Formatting**: Generates clean folders like `#0001-two-sum/` containing `solution.java` (or C++, Python, TS) and a rich `README.md` with difficulty badges, execution stats, and problem descriptions.
 - **GitHub SHA Conflict Resolution**: Automatically fetches the latest branch tree SHA before updating existing files, eliminating 409/422 conflicts.
 
 ### Java-First Multi-Language Code Generation
@@ -59,7 +59,7 @@ No manual copy-pasting. No messy commit histories. Every accepted solution is fo
 - Instant keyboard navigation across problems, sheets, profile, settings, and external links.
 
 ### Server-Side Token Isolation
-- **Zero Client-Side Token Exposure**: GitHub Personal Access Tokens and OAuth secrets are managed exclusively through secure server-side API proxies.
+- **Encrypted GitHub credentials**: GitHub OAuth tokens are encrypted with AES-256-GCM before storage in Supabase and are used only by the server.
 - **Cryptographically Signed Sessions**: 1-click **"Continue with GitHub"** OAuth flow with server-side cookie authentication.
 
 ---
@@ -69,10 +69,8 @@ No manual copy-pasting. No messy commit histories. Every accepted solution is fo
 ```mermaid
 flowchart LR
     A["LeetCode.com (Problem Page)"] -->|"DOM Observer (Accepted)"| B["Syntra Chrome Extension (Manifest V3)"]
-    B -->|"Extract Code & Stats"| C{"Push Engine"}
-    C -->|"Direct REST API"| D["GitHub API (Target Repo)"]
-    C -->|"Web Bridge Sync"| E["Syntra Next.js API (/api/github)"]
-    E -->|"Signed Token Proxy"| D
+    B -->|"Authenticated submission"| E["Syntra Next.js API (/api/github)"]
+    E -->|"Server-side OAuth credential"| D["GitHub API (Target Repo)"]
     E -->|"Store Problem State"| F["Supabase PostgreSQL"]
     G["Syntra Dashboard (syntra.rudreshp.me)"] <-->|"GraphQL Import"| H["LeetCode GraphQL API"]
     G <-->|"Real-Time Stats"| F
@@ -101,7 +99,7 @@ leetcode_to_github/
 ├── src/
 │   ├── app/                        # Next.js 14 App Router
 │   │   ├── api/
-│   │   │   ├── auth/               # GitHub OAuth, PAT, login/register, session APIs
+│   │   │   ├── auth/               # GitHub OAuth, login/register, session APIs
 │   │   │   ├── github/             # GitHub commit & profile REST proxy
 │   │   │   └── leetcode/           # LeetCode GraphQL fetch endpoints
 │   │   ├── globals.css             # Tailwind CSS & specular glass styling
@@ -166,8 +164,9 @@ SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_secret_key
 GITHUB_CLIENT_ID=your_github_oauth_client_id
 GITHUB_CLIENT_SECRET=your_github_oauth_client_secret
 
-# Session & App URL
-JWT_SECRET=your_super_secret_jwt_encryption_key_32_chars
+# Session signing, credential encryption, and app URL
+JWT_SECRET=your_random_session_signing_secret
+GITHUB_TOKEN_ENCRYPTION_KEY=your_base64_encryption_key
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 ```
 
@@ -179,6 +178,8 @@ Open **[http://localhost:3000](http://localhost:3000)** in your browser.
 
 ---
 
+Generate each secret independently with `node -p "require('node:crypto').randomBytes(32).toString('base64')"`. Set up Supabase with [docs/schema.sql](docs/schema.sql) for a new database. Existing installations should apply [the GitHub credential migration](docs/github-credentials-migration.sql) and reconnect through GitHub OAuth. The migration removes previously stored plaintext credentials. Revoke previously used PATs in GitHub.
+
 ## Chrome Extension Setup
 
 1. Open Google Chrome and navigate to `chrome://extensions`.
@@ -189,7 +190,7 @@ Open **[http://localhost:3000](http://localhost:3000)** in your browser.
    path/to/syntra/extension
    ```
 5. Pin the **Syntra** extension to your browser toolbar.
-6. Open [syntra.rudreshp.me](https://syntra.rudreshp.me) (or your local instance) and connect your GitHub repository. The extension will automatically synchronize your credentials.
+6. Open [syntra.rudreshp.me](https://syntra.rudreshp.me) (or your local instance) and connect your GitHub repository. For local testing, set `APP_URL` in `extension/config.js` to `http://localhost:3000` and reload the extension. Keep your Syntra web session signed in for automatic syncing. Set the destination in the GitHub settings in Syntra. The extension popup shows connection status and recent syncs.
 
 ---
 
@@ -204,7 +205,8 @@ Open **[http://localhost:3000](http://localhost:3000)** in your browser.
    - `SUPABASE_SERVICE_ROLE_KEY` = *(Your Supabase Service Role Key)*
    - `GITHUB_CLIENT_ID` = *(Your GitHub OAuth Client ID)*
    - `GITHUB_CLIENT_SECRET` = *(Your GitHub OAuth Secret)*
-   - `JWT_SECRET` = *(Your JWT encryption secret)*
+   - `JWT_SECRET` = *(Your session signing secret)*
+   - `GITHUB_TOKEN_ENCRYPTION_KEY` = *(A separate base64-encoded 32-byte key)*
 4. Click **Deploy**.
 5. In **Settings > Domains**, add your custom domain: `syntra.rudreshp.me`.
 

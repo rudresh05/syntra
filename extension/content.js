@@ -1,7 +1,6 @@
 console.log('[Syntra — LeetCode to GitHub Tracker] Content script initialized on LeetCode.');
 
 let isProcessing = false;
-let lastProcessedKey = '';
 let cachedCodeAtSubmit = '';
 
 // On-screen Toast Notification inside LeetCode page (Modern SVG UI, zero emojis)
@@ -310,11 +309,7 @@ async function extractProblemData() {
     }
   });
 
-  // Extract Code (use cached code if editor emptied or switched)
-  let code = extractCode();
-  if ((!code || code.trim().length === 0) && cachedCodeAtSubmit) {
-    code = cachedCodeAtSubmit;
-  }
+  const code = cachedCodeAtSubmit || extractCode();
 
   // Detect Language: DOM -> Code Syntax -> User Preferred Language (defaults to Java)
   const language = detectLanguageFromDOM() || detectLanguageFromCode(code) || preferredLang || 'java';
@@ -342,7 +337,7 @@ async function extractProblemData() {
     problemSlug: slug,
     difficulty,
     topics: topics.length > 0 ? topics : ['DSA'],
-    code: code || '// Solution code',
+    code,
     language,
     runtime,
     memory,
@@ -397,34 +392,12 @@ let hasActiveSubmissionAttempt = false;
 
 // Handle detected Accepted submission
 async function handleSubmissionSuccess() {
-  if (isProcessing) return;
-
-  const slug = getProblemSlug();
-  const currentKey = slug + '_' + Math.floor(Date.now() / 8000);
-  if (lastProcessedKey === currentKey) return; // Prevent duplicate within 8s
-
-  // Check if already pushed once to guarantee zero duplicate commits
-  try {
-    const { pushedProblems = {} } = await chrome.storage.local.get(['pushedProblems']);
-    if (pushedProblems[slug]) {
-      console.log(`[Syntra] Problem ${slug} is already pushed to GitHub. Skipping duplicate push.`);
-      if (hasActiveSubmissionAttempt) {
-        showSyntraToast(
-          `Already synced to GitHub repository (${pushedProblems[slug].language || 'Java'}). Duplicate push skipped.`,
-          'info',
-          5000
-        );
-      }
-      hasActiveSubmissionAttempt = false;
-      return;
-    }
-  } catch (e) {}
+  if (isProcessing || !hasActiveSubmissionAttempt) return;
 
   isProcessing = true;
-  lastProcessedKey = currentKey;
   hasActiveSubmissionAttempt = false;
 
-  showSyntraToast('Accepted! Extracting Java solution and syncing to GitHub...', 'info', 4000);
+  showSyntraToast('Accepted! Extracting solution and syncing to GitHub...', 'info', 4000);
 
   setTimeout(async () => {
     try {

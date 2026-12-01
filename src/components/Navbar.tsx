@@ -157,7 +157,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               <Puzzle className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="hidden sm:inline">Extension</span>
+              <span className="hidden sm:inline">GitHub Sync</span>
             </button>
           </nav>
 
@@ -436,7 +436,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           }`}
         >
           <Puzzle className="w-5 h-5" />
-          <span className="text-[10px] mt-1 tracking-tight">Extension</span>
+          <span className="text-[10px] mt-1 tracking-tight">GitHub Sync</span>
         </button>
 
         {/* GitHub Repo Quick Modal */}

@@ -144,19 +144,10 @@ ${description || '*(Problem description automatically synced from LeetCode)*'}
 *Auto-synced via [SYNTRA - LeetCode to GitHub Tracker](https://github.com/)*
 `;
 
-  const solutionContent = `/*
- * Problem: ${problemNumber}. ${problemTitle}
- * Link: ${problemUrl}
- * Difficulty: ${difficulty}
- * Language: ${language}
- * Runtime: ${runtime || 'N/A'} | Memory: ${memory || 'N/A'}
- */
-
-${code}
-`;
+  const solutionContent = code.endsWith('\n') ? code : code + '\n';
 
   // Push README.md
-  await createOrUpdateFile({
+  const readme = await createOrUpdateFile({
     token,
     owner,
     repo,
@@ -167,7 +158,7 @@ ${code}
   });
 
   // Push Solution File
-  await createOrUpdateFile({
+  const solution = await createOrUpdateFile({
     token,
     owner,
     repo,
@@ -179,6 +170,7 @@ ${code}
 
   return {
     success: true,
+    alreadyPushed: Boolean(readme.skipped && solution.skipped),
     solutionPath,
     readmePath,
     githubUrl: `https://github.com/${owner}/${repo}/tree/${branch}/${dirName}`,
@@ -219,7 +211,7 @@ async function createOrUpdateFile({
   // Check if file exists to get SHA and verify if content is already identical
   let sha: string | undefined = undefined;
   try {
-    const existingFileRes = await fetch(`${url}?ref=${branch}&_t=${Date.now()}`, {
+    const existingFileRes = await fetch(`${url}?ref=${encodeURIComponent(branch)}&_t=${Date.now()}`, {
       headers: { ...headers, 'If-None-Match': '' },
     });
     if (existingFileRes.ok) {

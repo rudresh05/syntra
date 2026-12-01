@@ -26,6 +26,7 @@ interface ProblemListProps {
   onToggleRevision: (id: string) => void;
   onOpenDetail: (problem: Problem) => void;
   onPushToGitHub: (problem: Problem) => void;
+  pushingId: Problem['id'] | null;
 }
 
 export const ProblemList: React.FC<ProblemListProps> = ({
@@ -34,6 +35,7 @@ export const ProblemList: React.FC<ProblemListProps> = ({
   onToggleRevision,
   onOpenDetail,
   onPushToGitHub,
+  pushingId,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [difficultyFilter, setDifficultyFilter] = useState<string>('All');
@@ -278,10 +280,11 @@ export const ProblemList: React.FC<ProblemListProps> = ({
                 ) : (
                   <button
                     onClick={() => onPushToGitHub(problem)}
+                    disabled={pushingId !== null}
                     className="py-1.5 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-400 hover:text-emerald-400 transition-all font-semibold flex items-center space-x-1"
                   >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span className="text-[11px]">Push</span>
+                    <RefreshCw className={pushingId === problem.id ? "w-3.5 h-3.5 motion-safe:animate-spin" : "w-3.5 h-3.5"} />
+                    <span className="text-[11px]">{pushingId === problem.id ? 'Syncing...' : 'Push'}</span>
                   </button>
                 )}
               </div>
@@ -432,11 +435,12 @@ export const ProblemList: React.FC<ProblemListProps> = ({
                       ) : (
                         <button
                           onClick={() => onPushToGitHub(problem)}
+                          disabled={pushingId !== null}
                           className="p-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-400 hover:text-emerald-400 hover:border-emerald-500/40 transition-all flex items-center space-x-1"
                           title="Push Solution to GitHub"
                         >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                          <span className="text-[10px] font-mono hidden sm:inline">Push</span>
+                          <RefreshCw className={pushingId === problem.id ? "w-3.5 h-3.5 motion-safe:animate-spin" : "w-3.5 h-3.5"} />
+                          <span className="text-[10px] font-mono hidden sm:inline">{pushingId === problem.id ? 'Syncing...' : 'Push'}</span>
                         </button>
                       )}
                     </div>
